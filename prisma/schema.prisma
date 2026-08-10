@@ -1,0 +1,560 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum UserStatus {
+  ACTIVE
+  DISABLED
+}
+
+enum OrganizerMemberRole {
+  OWNER
+  MANAGER
+  CHECKIN
+}
+
+enum OrganizerMemberStatus {
+  ACTIVE
+  REMOVED
+}
+
+enum EventStatus {
+  DRAFT
+  PUBLISHED
+  FINISHED
+  CANCELLED
+}
+
+enum LotStatus {
+  DRAFT
+  ACTIVE
+  CLOSED
+}
+
+enum OfferStatus {
+  DRAFT
+  ACTIVE
+  CLOSED
+}
+
+enum ReservationStatus {
+  ACTIVE
+  CONFIRMED
+  CANCELLED
+  EXPIRED
+}
+
+enum OrderStatus {
+  PENDING
+  PAYMENT_PENDING
+  PAID
+  PAYMENT_FAILED
+  CANCELLED
+  EXPIRED
+}
+
+enum PaymentStatus {
+  CREATED
+  PENDING
+  APPROVED
+  FAILED
+  EXPIRED
+}
+
+enum TicketStatus {
+  VALID
+  USED
+  CANCELLED
+}
+
+enum OutboxStatus {
+  PENDING
+  PUBLISHED
+  FAILED
+}
+
+model User {
+  id           String     @id
+  email        String     @unique
+  name         String
+  status       UserStatus @default(ACTIVE)
+  emailVerifiedAt DateTime?
+  createdAt    DateTime   @default(now())
+  updatedAt    DateTime   @updatedAt
+
+  credential   Credential?
+  sessions     Session[]
+  tokens       AuthToken[]
+  organizersOwned Organizer[] @relation("OrganizerOwner")
+  memberships  OrganizerMember[]
+  reservations Reservation[]
+  orders       Order[]
+  tickets      Ticket[]
+  checkins     Checkin[]
+  auditLogs    AuditLog[]
+
+  @@map("users")
+}
+
+model Credential {
+  id           String   @id
+  userId       String   @unique
+  passwordHash String
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("credentials")
+}
+
+model Session {
+  id               String    @id
+  userId           String
+  refreshTokenHash String
+  userAgent        String?
+  ipAddress        String?
+  expiresAt        DateTime
+  revokedAt        DateTime?
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([expiresAt])
+  @@map("sessions")
+}
+
+model AuthToken {
+  id        String    @id
+  userId    String
+  type      String
+  tokenHash String
+  expiresAt DateTime
+  usedAt    DateTime?
+  createdAt DateTime  @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, type])
+  @@index([tokenHash])
+  @@map("auth_tokens")
+}
+
+model Organizer {
+  id          String   @id
+  ownerUserId String
+  name        String
+  slug        String   @unique
+  description String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  owner   User              @relation("OrganizerOwner", fields: [ownerUserId], references: [id])
+  members OrganizerMember[]
+  events  Event[]
+
+  @@index([ownerUserId])
+  @@map("organizers")
+}
+
+model OrganizerMember {
+  id          String                @id
+  organizerId String
+  userId      String
+  role        OrganizerMemberRole
+  status      OrganizerMemberStatus @default(ACTIVE)
+  createdAt   DateTime              @default(now())
+  updatedAt   DateTime              @updatedAt
+
+  organizer Organizer @relation(fields: [organizerId], references: [id], onDelete: Cascade)
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([organizerId, userId])
+  @@index([userId])
+  @@map("organizer_members")
+}
+
+model Category {
+  id        String   @id
+  name      String   @unique
+  slug      String   @unique
+  createdAt DateTime @default(now())
+
+  events Event[]
+
+  @@map("categories")
+}
+
+model Event {
+  id           String      @id
+  organizerId  String
+  categoryId   String?
+  title        String
+  slug         String      @unique
+  summary      String?
+  description  String?
+  coverImageUrl String?
+  status       EventStatus @default(DRAFT)
+  timezone     String      @default("America/Sao_Paulo")
+  startsAt     DateTime?
+  endsAt       DateTime?
+  publishedAt  DateTime?
+  cancelledAt  DateTime?
+  finishedAt   DateTime?
+  version      Int         @default(1)
+  createdAt    DateTime    @default(now())
+  updatedAt    DateTime    @updatedAt
+
+  organizer  Organizer       @relation(fields: [organizerId], references: [id], onDelete: Cascade)
+  category   Category?       @relation(fields: [categoryId], references: [id])
+  location   EventLocation?
+  lots       TicketLot[]
+  offers     TicketOffer[]
+  reservations Reservation[]
+  orders     Order[]
+  tickets    Ticket[]
+  checkins   Checkin[]
+
+  @@index([organizerId, status])
+  @@index([status, startsAt])
+  @@map("events")
+}
+
+model EventLocation {
+  id           String  @id
+  eventId      String  @unique
+  venueName    String
+  addressLine1 String
+  addressLine2 String?
+  city         String
+  state        String
+  country      String  @default("BR")
+  postalCode   String?
+  latitude     Float?
+  longitude    Float?
+
+  event Event @relation(fields: [eventId], references: [id], onDelete: Cascade)
+
+  @@map("event_locations")
+}
+
+model TicketLot {
+  id        String    @id
+  eventId   String
+  name      String
+  status    LotStatus @default(DRAFT)
+  startsAt  DateTime?
+  endsAt    DateTime?
+  sortOrder Int       @default(0)
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+
+  event   Event         @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  offers  TicketOffer[]
+
+  @@index([eventId, status])
+  @@map("ticket_lots")
+}
+
+model TicketOffer {
+  id          String      @id
+  eventId     String
+  lotId       String
+  name        String
+  description String?
+  priceCents  Int
+  currency    String      @default("BRL")
+  status      OfferStatus @default(DRAFT)
+  maxPerOrder Int         @default(10)
+  salesStartsAt DateTime?
+  salesEndsAt   DateTime?
+  createdAt   DateTime    @default(now())
+  updatedAt   DateTime    @updatedAt
+
+  event     Event              @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  lot       TicketLot          @relation(fields: [lotId], references: [id], onDelete: Cascade)
+  inventory Inventory?
+  reservationItems ReservationItem[]
+  orderItems OrderItem[]
+  tickets   Ticket[]
+
+  @@index([eventId, status])
+  @@index([lotId])
+  @@map("ticket_offers")
+}
+
+model Inventory {
+  id        String   @id
+  offerId   String   @unique
+  capacity  Int
+  reserved  Int      @default(0)
+  sold      Int      @default(0)
+  version   Int      @default(1)
+  updatedAt DateTime @updatedAt
+
+  offer TicketOffer @relation(fields: [offerId], references: [id], onDelete: Cascade)
+
+  @@map("inventory")
+}
+
+model Reservation {
+  id             String            @id
+  eventId        String
+  userId         String
+  status         ReservationStatus @default(ACTIVE)
+  expiresAt      DateTime
+  confirmedAt    DateTime?
+  cancelledAt    DateTime?
+  expiredAt      DateTime?
+  idempotencyKey String
+  totalCents     Int
+  currency       String            @default("BRL")
+  createdAt      DateTime          @default(now())
+  updatedAt      DateTime          @updatedAt
+
+  event  Event             @relation(fields: [eventId], references: [id])
+  user   User              @relation(fields: [userId], references: [id])
+  items  ReservationItem[]
+  order  Order?
+
+  @@unique([userId, idempotencyKey])
+  @@index([status, expiresAt])
+  @@index([eventId])
+  @@map("reservations")
+}
+
+model ReservationItem {
+  id              String @id
+  reservationId   String
+  offerId         String
+  quantity        Int
+  unitPriceCents  Int
+  currency        String @default("BRL")
+
+  reservation Reservation @relation(fields: [reservationId], references: [id], onDelete: Cascade)
+  offer       TicketOffer @relation(fields: [offerId], references: [id])
+
+  @@index([reservationId])
+  @@map("reservation_items")
+}
+
+model Order {
+  id             String      @id
+  eventId        String
+  userId         String
+  reservationId  String      @unique
+  status         OrderStatus @default(PENDING)
+  totalCents     Int
+  currency       String      @default("BRL")
+  idempotencyKey String
+  paidAt         DateTime?
+  cancelledAt    DateTime?
+  expiredAt      DateTime?
+  createdAt      DateTime    @default(now())
+  updatedAt      DateTime    @updatedAt
+
+  event       Event       @relation(fields: [eventId], references: [id])
+  user        User        @relation(fields: [userId], references: [id])
+  reservation Reservation @relation(fields: [reservationId], references: [id])
+  items       OrderItem[]
+  payment     Payment?
+  tickets     Ticket[]
+
+  @@unique([userId, idempotencyKey])
+  @@index([eventId, status])
+  @@index([userId, createdAt])
+  @@map("orders")
+}
+
+model OrderItem {
+  id             String @id
+  orderId        String
+  offerId        String
+  quantity       Int
+  unitPriceCents Int
+  currency       String @default("BRL")
+
+  order Order       @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  offer TicketOffer @relation(fields: [offerId], references: [id])
+
+  @@index([orderId])
+  @@map("order_items")
+}
+
+model Payment {
+  id                String        @id
+  orderId           String        @unique
+  status            PaymentStatus @default(CREATED)
+  provider          String        @default("fake")
+  providerPaymentId String?
+  amountCents       Int
+  currency          String        @default("BRL")
+  idempotencyKey    String
+  approvedAt        DateTime?
+  failedAt          DateTime?
+  expiredAt         DateTime?
+  createdAt         DateTime      @default(now())
+  updatedAt         DateTime      @updatedAt
+
+  order    Order            @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  webhooks PaymentWebhook[]
+
+  @@unique([idempotencyKey])
+  @@index([status])
+  @@map("payments")
+}
+
+model PaymentWebhook {
+  id              String    @id
+  paymentId       String?
+  providerEventId String    @unique
+  payloadJson     Json
+  signature       String
+  processedAt     DateTime?
+  createdAt       DateTime  @default(now())
+
+  payment Payment? @relation(fields: [paymentId], references: [id])
+
+  @@index([processedAt])
+  @@map("payment_webhooks")
+}
+
+model Ticket {
+  id             String       @id
+  orderId        String
+  eventId        String
+  offerId        String
+  userId         String
+  status         TicketStatus @default(VALID)
+  holderName     String
+  holderEmail    String
+  issuedAt       DateTime     @default(now())
+  usedAt         DateTime?
+  cancelledAt    DateTime?
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
+
+  order   Order          @relation(fields: [orderId], references: [id])
+  event   Event          @relation(fields: [eventId], references: [id])
+  offer   TicketOffer    @relation(fields: [offerId], references: [id])
+  user    User           @relation(fields: [userId], references: [id])
+  qrToken TicketQrToken?
+  checkin Checkin?
+
+  @@index([userId, status])
+  @@index([eventId, status])
+  @@index([orderId])
+  @@map("tickets")
+}
+
+model TicketQrToken {
+  id                String    @id
+  ticketId          String    @unique
+  tokenHash         String    @unique
+  tokenEncrypted    String
+  rotatedAt         DateTime?
+  createdAt         DateTime  @default(now())
+
+  ticket Ticket @relation(fields: [ticketId], references: [id], onDelete: Cascade)
+
+  @@map("ticket_qr_tokens")
+}
+
+model Checkin {
+  id          String   @id
+  ticketId    String   @unique
+  eventId     String
+  operatorId  String
+  checkedInAt DateTime @default(now())
+  source      String   @default("scanner")
+  metadataJson Json?
+
+  ticket   Ticket @relation(fields: [ticketId], references: [id], onDelete: Cascade)
+  event    Event  @relation(fields: [eventId], references: [id])
+  operator User   @relation(fields: [operatorId], references: [id])
+
+  @@index([eventId, checkedInAt])
+  @@map("checkins")
+}
+
+model OutboxEvent {
+  id          String       @id
+  aggregateType String
+  aggregateId String
+  eventType   String
+  payloadJson Json
+  status      OutboxStatus @default(PENDING)
+  attempts    Int          @default(0)
+  availableAt DateTime     @default(now())
+  publishedAt DateTime?
+  lastError   String?
+  createdAt   DateTime     @default(now())
+  updatedAt   DateTime     @updatedAt
+
+  @@index([status, availableAt])
+  @@index([aggregateType, aggregateId])
+  @@map("outbox_events")
+}
+
+model ConsumedEvent {
+  id           String   @id
+  consumerName String
+  eventId      String
+  consumedAt   DateTime @default(now())
+
+  @@unique([consumerName, eventId])
+  @@map("consumed_events")
+}
+
+model FailedJob {
+  id          String    @id
+  queueName   String
+  jobId       String?
+  jobName     String
+  payloadJson Json
+  errorMessage String
+  attempts    Int       @default(0)
+  failedAt    DateTime  @default(now())
+  resolvedAt  DateTime?
+
+  @@index([queueName, failedAt])
+  @@map("failed_jobs")
+}
+
+model IdempotencyRecord {
+  id           String   @id
+  scope        String
+  key          String
+  requestHash  String
+  statusCode   Int
+  responseJson Json
+  createdAt    DateTime @default(now())
+  expiresAt    DateTime
+
+  @@unique([scope, key])
+  @@index([expiresAt])
+  @@map("idempotency_records")
+}
+
+model AuditLog {
+  id           String   @id
+  actorUserId  String?
+  action       String
+  entityType   String
+  entityId     String
+  metadataJson Json?
+  createdAt    DateTime @default(now())
+
+  actor User? @relation(fields: [actorUserId], references: [id])
+
+  @@index([entityType, entityId])
+  @@index([actorUserId, createdAt])
+  @@map("audit_logs")
+}
