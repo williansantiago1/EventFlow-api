@@ -2,6 +2,9 @@
 
 Fastify + Prisma + worker BullMQ.
 
+### Front
+Clone o repositório do front para ter as duas aplicações funcionando: https://github.com/williansantiago1/EventFlow-front
+
 ## Estrutura
 
 ```text
